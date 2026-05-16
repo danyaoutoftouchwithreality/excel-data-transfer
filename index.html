@@ -1,0 +1,756 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Excel Перенос данных</title>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #f0f4f8;
+      color: #1a202c;
+      min-height: 100vh;
+    }
+
+    header {
+      background: #2563eb;
+      color: white;
+      padding: 20px 32px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+    header svg { flex-shrink: 0; }
+    header h1 { font-size: 1.4rem; font-weight: 700; }
+    header p { font-size: 0.85rem; opacity: 0.85; margin-top: 2px; }
+
+    main {
+      max-width: 960px;
+      margin: 32px auto;
+      padding: 0 16px 48px;
+    }
+
+    /* Steps indicator */
+    .steps {
+      display: flex;
+      align-items: center;
+      margin-bottom: 32px;
+      gap: 0;
+    }
+    .step {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1;
+    }
+    .step-num {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: #cbd5e1;
+      color: white;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 0.9rem;
+      flex-shrink: 0;
+      transition: background 0.3s;
+    }
+    .step.active .step-num { background: #2563eb; }
+    .step.done .step-num { background: #16a34a; }
+    .step-label { font-size: 0.8rem; color: #64748b; font-weight: 500; white-space: nowrap; }
+    .step.active .step-label { color: #2563eb; font-weight: 700; }
+    .step.done .step-label { color: #16a34a; }
+    .step-line { flex: 1; height: 2px; background: #cbd5e1; min-width: 24px; }
+    .step-line.done { background: #16a34a; }
+
+    /* Cards */
+    .card {
+      background: white;
+      border-radius: 12px;
+      padding: 28px;
+      margin-bottom: 20px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+    }
+    .card h2 {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card h2 .badge {
+      background: #2563eb;
+      color: white;
+      border-radius: 50%;
+      width: 24px; height: 24px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.8rem;
+    }
+
+    /* Upload zone */
+    .upload-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 600px) { .upload-grid { grid-template-columns: 1fr; } }
+
+    .upload-box {
+      border: 2px dashed #cbd5e1;
+      border-radius: 10px;
+      padding: 28px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      position: relative;
+    }
+    .upload-box:hover, .upload-box.dragover { border-color: #2563eb; background: #eff6ff; }
+    .upload-box.loaded { border-color: #16a34a; background: #f0fdf4; border-style: solid; }
+    .upload-box input[type=file] { display: none; }
+    .upload-box .icon { font-size: 2.2rem; margin-bottom: 8px; }
+    .upload-box .label { font-size: 0.85rem; font-weight: 600; color: #374151; margin-bottom: 4px; }
+    .upload-box .hint { font-size: 0.75rem; color: #9ca3af; }
+    .upload-box .file-name {
+      margin-top: 10px;
+      font-size: 0.8rem;
+      color: #16a34a;
+      font-weight: 600;
+      word-break: break-all;
+    }
+    .upload-box .sheet-select {
+      margin-top: 10px;
+      width: 100%;
+      padding: 6px 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+
+    /* Mapping table */
+    #mapping-section { display: none; }
+
+    .mapping-toolbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .mapping-toolbar p { font-size: 0.85rem; color: #64748b; }
+
+    .btn {
+      padding: 8px 18px;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-primary { background: #2563eb; color: white; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-primary:disabled { background: #94a3b8; cursor: not-allowed; }
+    .btn-success { background: #16a34a; color: white; }
+    .btn-success:hover { background: #15803d; }
+    .btn-outline { background: white; color: #374151; border: 1px solid #d1d5db; }
+    .btn-outline:hover { background: #f9fafb; }
+    .btn-danger { background: #ef4444; color: white; }
+    .btn-danger:hover { background: #dc2626; }
+    .btn-sm { padding: 5px 12px; font-size: 0.78rem; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+    }
+    thead th {
+      text-align: left;
+      padding: 10px 12px;
+      background: #f8fafc;
+      border-bottom: 2px solid #e2e8f0;
+      font-weight: 700;
+      color: #374151;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    tbody tr { border-bottom: 1px solid #f1f5f9; }
+    tbody tr:hover { background: #f8fafc; }
+    tbody td { padding: 8px 12px; vertical-align: middle; }
+
+    select.map-select {
+      width: 100%;
+      padding: 6px 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      font-size: 0.83rem;
+      cursor: pointer;
+      background: white;
+    }
+    select.map-select:focus { outline: none; border-color: #2563eb; }
+    select.map-select.mapped { border-color: #16a34a; background: #f0fdf4; }
+
+    .col-pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 99px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .col-pill.source { background: #dbeafe; color: #1d4ed8; }
+    .col-pill.template { background: #dcfce7; color: #15803d; }
+
+    .row-remove {
+      background: none;
+      border: none;
+      color: #ef4444;
+      cursor: pointer;
+      font-size: 1.1rem;
+      padding: 2px 6px;
+      border-radius: 4px;
+      transition: background 0.15s;
+    }
+    .row-remove:hover { background: #fee2e2; }
+
+    /* Preview */
+    #preview-section { display: none; }
+    .preview-scroll { overflow-x: auto; border-radius: 8px; border: 1px solid #e2e8f0; }
+    .preview-scroll table { min-width: 600px; }
+    .preview-scroll thead th { position: sticky; top: 0; z-index: 1; }
+
+    /* Transfer row count */
+    .row-count-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+    .row-count-row label { font-size: 0.85rem; font-weight: 600; color: #374151; }
+    .row-count-row input[type=number] {
+      width: 100px;
+      padding: 6px 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      font-size: 0.85rem;
+    }
+    .row-count-row .hint { font-size: 0.78rem; color: #9ca3af; }
+
+    /* Alert */
+    .alert {
+      padding: 12px 16px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      margin-bottom: 16px;
+    }
+    .alert-info { background: #eff6ff; color: #1d4ed8; border-left: 3px solid #2563eb; }
+    .alert-success { background: #f0fdf4; color: #15803d; border-left: 3px solid #16a34a; }
+    .alert-error { background: #fef2f2; color: #b91c1c; border-left: 3px solid #ef4444; }
+
+    .action-row {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-top: 8px;
+    }
+
+    #status-msg { font-size: 0.85rem; color: #64748b; }
+
+    .tag-new {
+      background: #fef3c7;
+      color: #b45309;
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 0.7rem;
+      font-weight: 700;
+    }
+
+    .saved-indicator {
+      font-size: 0.75rem;
+      color: #16a34a;
+      display: none;
+      align-items: center;
+      gap: 4px;
+    }
+    .saved-indicator.show { display: flex; }
+  </style>
+</head>
+<body>
+
+<header>
+  <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+    <rect width="32" height="32" rx="8" fill="white" fill-opacity="0.2"/>
+    <path d="M8 10h16M8 16h10M8 22h13" stroke="white" stroke-width="2" stroke-linecap="round"/>
+    <path d="M22 20l3 3-3 3" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+  <div>
+    <h1>Excel Перенос данных</h1>
+    <p>Загрузите файлы, настройте маппинг и скачайте заполненный шаблон</p>
+  </div>
+</header>
+
+<main>
+
+  <!-- Steps -->
+  <div class="steps">
+    <div class="step active" id="s1">
+      <div class="step-num">1</div>
+      <div class="step-label">Загрузка файлов</div>
+    </div>
+    <div class="step-line" id="l1"></div>
+    <div class="step" id="s2">
+      <div class="step-num">2</div>
+      <div class="step-label">Маппинг столбцов</div>
+    </div>
+    <div class="step-line" id="l2"></div>
+    <div class="step" id="s3">
+      <div class="step-num">3</div>
+      <div class="step-label">Перенос и скачивание</div>
+    </div>
+  </div>
+
+  <!-- Step 1: Upload -->
+  <div class="card" id="upload-card">
+    <h2><span class="badge">1</span> Загрузка файлов</h2>
+    <div class="upload-grid">
+      <!-- Source -->
+      <div>
+        <p style="font-size:0.82rem;font-weight:700;color:#374151;margin-bottom:8px;">📂 Файл с данными (источник)</p>
+        <div class="upload-box" id="src-box" onclick="document.getElementById('src-input').click()">
+          <input type="file" id="src-input" accept=".xlsx,.xls,.csv" />
+          <div class="icon">📊</div>
+          <div class="label">Нажмите или перетащите файл</div>
+          <div class="hint">.xlsx, .xls, .csv</div>
+          <div class="file-name" id="src-name"></div>
+          <select class="sheet-select" id="src-sheet" style="display:none" onclick="e=>e.stopPropagation()"></select>
+        </div>
+      </div>
+      <!-- Template -->
+      <div>
+        <p style="font-size:0.82rem;font-weight:700;color:#374151;margin-bottom:8px;">📋 Файл-образец (шаблон)</p>
+        <div class="upload-box" id="tpl-box" onclick="document.getElementById('tpl-input').click()">
+          <input type="file" id="tpl-input" accept=".xlsx,.xls,.csv" />
+          <div class="icon">📝</div>
+          <div class="label">Нажмите или перетащите файл</div>
+          <div class="hint">.xlsx, .xls, .csv</div>
+          <div class="file-name" id="tpl-name"></div>
+          <select class="sheet-select" id="tpl-sheet" style="display:none" onclick="e=>e.stopPropagation()"></select>
+        </div>
+      </div>
+    </div>
+
+    <div style="margin-top:20px; display:flex; justify-content:flex-end; align-items:center; gap:12px;">
+      <span id="upload-hint" style="font-size:0.82rem;color:#9ca3af;">Загрузите оба файла</span>
+      <button class="btn btn-primary" id="btn-to-mapping" disabled onclick="goToMapping()">
+        Далее: Настройка маппинга →
+      </button>
+    </div>
+  </div>
+
+  <!-- Step 2: Mapping -->
+  <div id="mapping-section">
+    <div class="card">
+      <h2><span class="badge">2</span> Маппинг столбцов</h2>
+
+      <div class="mapping-toolbar">
+        <p>Укажите, какой столбец источника → в какой столбец шаблона</p>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <span class="saved-indicator" id="saved-indicator">✓ Маппинг сохранён</span>
+          <button class="btn btn-outline btn-sm" onclick="autoMap()">⚡ Авто-маппинг</button>
+          <button class="btn btn-outline btn-sm" onclick="addMappingRow()">+ Добавить строку</button>
+          <button class="btn btn-outline btn-sm" onclick="clearMapping()">✕ Очистить</button>
+        </div>
+      </div>
+
+      <div class="alert alert-info">
+        💡 Авто-маппинг сопоставляет столбцы с одинаковыми или похожими названиями. Маппинг сохраняется автоматически в браузере.
+      </div>
+
+      <div style="overflow-x:auto;">
+        <table id="mapping-table">
+          <thead>
+            <tr>
+              <th>Столбец источника</th>
+              <th style="width:48px;text-align:center;">→</th>
+              <th>Столбец шаблона</th>
+              <th style="width:40px;"></th>
+            </tr>
+          </thead>
+          <tbody id="mapping-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="action-row" style="margin-top:20px;">
+        <button class="btn btn-outline" onclick="goBack()">← Назад</button>
+        <button class="btn btn-primary" id="btn-to-transfer" onclick="goToTransfer()">
+          Далее: Перенос данных →
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 3: Transfer -->
+  <div id="transfer-section" style="display:none;">
+    <div class="card">
+      <h2><span class="badge">3</span> Перенос и скачивание</h2>
+
+      <div class="row-count-row">
+        <label for="row-limit">Перенести строк:</label>
+        <input type="number" id="row-limit" value="" min="1" placeholder="Все" />
+        <span class="hint">(оставьте пустым — все строки)</span>
+      </div>
+
+      <div id="transfer-info" class="alert alert-info" style="margin-bottom:16px;"></div>
+
+      <div class="action-row">
+        <button class="btn btn-outline" onclick="goToMapping2()">← Назад</button>
+        <button class="btn btn-primary" onclick="doTransfer()" id="btn-transfer">
+          ⚡ Перенести данные
+        </button>
+      </div>
+    </div>
+
+    <!-- Preview -->
+    <div class="card" id="preview-section">
+      <h2>👁 Предпросмотр результата</h2>
+      <p style="font-size:0.82rem;color:#64748b;margin-bottom:12px;">Первые 10 строк результата:</p>
+      <div class="preview-scroll" id="preview-container"></div>
+
+      <div class="action-row" style="margin-top:20px;">
+        <button class="btn btn-success" onclick="downloadResult()">⬇ Скачать .xlsx</button>
+        <button class="btn btn-outline" onclick="startOver()">↺ Начать заново</button>
+        <span id="status-msg"></span>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+// ─── State ───────────────────────────────────────────────────────────────────
+let srcWorkbook = null, tplWorkbook = null;
+let srcData = [], tplData = [];    // array-of-objects
+let srcHeaders = [], tplHeaders = [];
+let resultData = [];
+let resultWorkbook = null;
+
+// ─── File loading ─────────────────────────────────────────────────────────────
+function setupUpload(inputId, boxId, nameId, sheetId, role) {
+  const input = document.getElementById(inputId);
+  const box   = document.getElementById(boxId);
+
+  input.addEventListener('change', e => loadFile(e.target.files[0], role));
+
+  box.addEventListener('dragover', e => { e.preventDefault(); box.classList.add('dragover'); });
+  box.addEventListener('dragleave', () => box.classList.remove('dragover'));
+  box.addEventListener('drop', e => {
+    e.preventDefault();
+    box.classList.remove('dragover');
+    if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0], role);
+  });
+
+  document.getElementById(sheetId).addEventListener('change', () => {
+    readSheet(role);
+    checkBothLoaded();
+  });
+  document.getElementById(sheetId).addEventListener('click', e => e.stopPropagation());
+}
+
+function loadFile(file, role) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const wb = XLSX.read(e.target.result, { type: 'binary', cellDates: true });
+    if (role === 'src') srcWorkbook = wb;
+    else                tplWorkbook = wb;
+
+    const sheetSel = document.getElementById(role === 'src' ? 'src-sheet' : 'tpl-sheet');
+    sheetSel.innerHTML = wb.SheetNames.map(n => `<option value="${n}">${n}</option>`).join('');
+    sheetSel.style.display = wb.SheetNames.length > 1 ? 'block' : 'none';
+
+    document.getElementById(role === 'src' ? 'src-name' : 'tpl-name').textContent = '✓ ' + file.name;
+    document.getElementById(role === 'src' ? 'src-box'  : 'tpl-box').classList.add('loaded');
+
+    readSheet(role);
+    checkBothLoaded();
+  };
+  reader.readAsBinaryString(file);
+}
+
+function readSheet(role) {
+  const wb  = role === 'src' ? srcWorkbook : tplWorkbook;
+  if (!wb) return;
+  const sel = document.getElementById(role === 'src' ? 'src-sheet' : 'tpl-sheet');
+  const sheetName = sel.value || wb.SheetNames[0];
+  const ws  = wb.Sheets[sheetName];
+  const raw = XLSX.utils.sheet_to_json(ws, { defval: '' });
+
+  if (role === 'src') { srcData = raw; srcHeaders = raw.length ? Object.keys(raw[0]) : []; }
+  else                { tplData = raw; tplHeaders = raw.length ? Object.keys(raw[0]) : []; }
+}
+
+function checkBothLoaded() {
+  const ready = srcWorkbook && tplWorkbook;
+  document.getElementById('btn-to-mapping').disabled = !ready;
+  document.getElementById('upload-hint').textContent = ready ? 'Оба файла загружены!' : 'Загрузите оба файла';
+  document.getElementById('upload-hint').style.color = ready ? '#16a34a' : '#9ca3af';
+}
+
+// ─── Navigation ───────────────────────────────────────────────────────────────
+function goToMapping() {
+  setStep(2);
+  document.getElementById('mapping-section').style.display = 'block';
+  document.getElementById('transfer-section').style.display = 'none';
+
+  buildMappingTable();
+  loadSavedMapping();
+}
+
+function goBack() {
+  setStep(1);
+  document.getElementById('mapping-section').style.display = 'none';
+}
+
+function goToMapping2() {
+  setStep(2);
+  document.getElementById('transfer-section').style.display = 'none';
+  document.getElementById('mapping-section').style.display = 'block';
+}
+
+function goToTransfer() {
+  const mapping = getMapping();
+  if (mapping.length === 0) { alert('Добавьте хотя бы одно соответствие столбцов.'); return; }
+  saveMapping(mapping);
+
+  setStep(3);
+  document.getElementById('mapping-section').style.display = 'none';
+  document.getElementById('transfer-section').style.display = 'block';
+  document.getElementById('preview-section').style.display = 'none';
+
+  const info = document.getElementById('transfer-info');
+  info.textContent = `Источник: ${srcData.length} строк · Настроено маппингов: ${mapping.length} · Шаблон: ${tplHeaders.length} столбцов`;
+}
+
+function startOver() {
+  location.reload();
+}
+
+// ─── Step indicator ───────────────────────────────────────────────────────────
+function setStep(n) {
+  [1,2,3].forEach(i => {
+    const el = document.getElementById('s'+i);
+    el.classList.remove('active','done');
+    if (i < n) el.classList.add('done');
+    else if (i === n) el.classList.add('active');
+  });
+  [1,2].forEach(i => {
+    const el = document.getElementById('l'+i);
+    el.classList.toggle('done', i < n);
+  });
+}
+
+// ─── Mapping table ────────────────────────────────────────────────────────────
+function buildMappingTable() {
+  document.getElementById('mapping-tbody').innerHTML = '';
+}
+
+function addMappingRow(srcVal = '', tplVal = '') {
+  const tbody = document.getElementById('mapping-tbody');
+  const tr = document.createElement('tr');
+  tr.innerHTML = `
+    <td>
+      <select class="map-select src-sel" onchange="onMapChange(this)">
+        <option value="">— не выбрано —</option>
+        ${srcHeaders.map(h => `<option value="${h}" ${h===srcVal?'selected':''}>${h}</option>`).join('')}
+      </select>
+    </td>
+    <td style="text-align:center;color:#9ca3af;">→</td>
+    <td>
+      <select class="map-select tpl-sel" onchange="onMapChange(this)">
+        <option value="">— не выбрано —</option>
+        ${tplHeaders.map(h => `<option value="${h}" ${h===tplVal?'selected':''}>${h}</option>`).join('')}
+      </select>
+    </td>
+    <td><button class="row-remove" onclick="this.closest('tr').remove();autoSave()">✕</button></td>
+  `;
+  tbody.appendChild(tr);
+  updateSelectStyles();
+}
+
+function onMapChange(sel) {
+  updateSelectStyles();
+  autoSave();
+}
+
+function updateSelectStyles() {
+  document.querySelectorAll('.map-select').forEach(s => {
+    s.classList.toggle('mapped', s.value !== '');
+  });
+}
+
+function getMapping() {
+  const rows = document.querySelectorAll('#mapping-tbody tr');
+  const result = [];
+  rows.forEach(tr => {
+    const src = tr.querySelector('.src-sel').value;
+    const tpl = tr.querySelector('.tpl-sel').value;
+    if (src && tpl) result.push({ src, tpl });
+  });
+  return result;
+}
+
+function clearMapping() {
+  document.getElementById('mapping-tbody').innerHTML = '';
+  autoSave();
+}
+
+// ─── Auto-mapping ─────────────────────────────────────────────────────────────
+function autoMap() {
+  clearMapping();
+  const used = new Set();
+  srcHeaders.forEach(sh => {
+    // exact match
+    let match = tplHeaders.find(th => th === sh && !used.has(th));
+    // case-insensitive
+    if (!match) match = tplHeaders.find(th => th.toLowerCase() === sh.toLowerCase() && !used.has(th));
+    // contains
+    if (!match) match = tplHeaders.find(th =>
+      (th.toLowerCase().includes(sh.toLowerCase()) || sh.toLowerCase().includes(th.toLowerCase())) && !used.has(th)
+    );
+    if (match) { used.add(match); addMappingRow(sh, match); }
+  });
+  if (document.querySelectorAll('#mapping-tbody tr').length === 0) {
+    alert('Автоматически не удалось сопоставить столбцы. Добавьте строки вручную.');
+  }
+  autoSave();
+}
+
+// ─── Persist mapping ──────────────────────────────────────────────────────────
+const STORAGE_KEY = 'excel-mapper-v1';
+
+function saveMapping(mapping) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(mapping));
+}
+
+function autoSave() {
+  const m = getMapping();
+  if (m.length > 0) {
+    saveMapping(m);
+    const ind = document.getElementById('saved-indicator');
+    ind.classList.add('show');
+    setTimeout(() => ind.classList.remove('show'), 2000);
+  }
+}
+
+function loadSavedMapping() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    if (!saved.length) { autoMap(); return; }
+
+    // Only load pairs where both sides exist in current headers
+    const valid = saved.filter(p =>
+      srcHeaders.includes(p.src) && tplHeaders.includes(p.tpl)
+    );
+    if (valid.length === 0) { autoMap(); return; }
+
+    valid.forEach(p => addMappingRow(p.src, p.tpl));
+    updateSelectStyles();
+  } catch { autoMap(); }
+}
+
+// ─── Transfer ─────────────────────────────────────────────────────────────────
+function doTransfer() {
+  const mapping = getMapping();
+  if (!mapping.length) { alert('Нет маппинга!'); return; }
+
+  const limitVal = document.getElementById('row-limit').value;
+  const limit    = limitVal ? parseInt(limitVal) : srcData.length;
+  const rows     = srcData.slice(0, limit);
+
+  resultData = rows.map(srcRow => {
+    const newRow = {};
+    // Fill all template columns with empty by default
+    tplHeaders.forEach(h => newRow[h] = '');
+    // Apply mapping
+    mapping.forEach(({ src, tpl }) => {
+      newRow[tpl] = srcRow[src] !== undefined ? srcRow[src] : '';
+    });
+    return newRow;
+  });
+
+  // Build result workbook — clone template structure, replace sheet data
+  resultWorkbook = cloneWorkbookWithData();
+
+  showPreview();
+
+  document.getElementById('preview-section').style.display = 'block';
+  document.getElementById('btn-transfer').textContent = '⚡ Применить снова';
+}
+
+function cloneWorkbookWithData() {
+  // We start from the template workbook so formatting is preserved
+  const tplSel   = document.getElementById('tpl-sheet');
+  const sheetName = tplSel.value || tplWorkbook.SheetNames[0];
+
+  // Deep-clone the workbook
+  const wbCopy = { SheetNames: [...tplWorkbook.SheetNames], Sheets: {} };
+  tplWorkbook.SheetNames.forEach(name => {
+    wbCopy.Sheets[name] = name === sheetName
+      ? buildResultSheet()
+      : tplWorkbook.Sheets[name];
+  });
+  return wbCopy;
+}
+
+function buildResultSheet() {
+  // Use template headers order
+  const aoa = [tplHeaders, ...resultData.map(r => tplHeaders.map(h => r[h]))];
+  return XLSX.utils.aoa_to_sheet(aoa);
+}
+
+function showPreview() {
+  const container = document.getElementById('preview-container');
+  const preview   = resultData.slice(0, 10);
+  if (!preview.length) { container.innerHTML = '<p style="padding:16px;color:#9ca3af;">Нет данных</p>'; return; }
+
+  const cols = tplHeaders;
+  let html = '<table><thead><tr>' + cols.map(c => `<th><span class="col-pill template">${esc(c)}</span></th>`).join('') + '</tr></thead><tbody>';
+  preview.forEach(row => {
+    html += '<tr>' + cols.map(c => `<td>${esc(String(row[c] ?? ''))}</td>`).join('') + '</tr>';
+  });
+  html += '</tbody></table>';
+  container.innerHTML = html;
+
+  document.getElementById('status-msg').textContent =
+    `Всего строк в результате: ${resultData.length}`;
+}
+
+function esc(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function downloadResult() {
+  if (!resultWorkbook) { alert('Сначала выполните перенос.'); return; }
+  XLSX.writeFile(resultWorkbook, 'result.xlsx');
+}
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+setupUpload('src-input', 'src-box', 'src-name', 'src-sheet', 'src');
+setupUpload('tpl-input', 'tpl-box', 'tpl-name', 'tpl-sheet', 'tpl');
+</script>
+</body>
+</html>
